@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trading-team"
+version = "0.1.0"
+description = "Paper-trading team of specialist agents for Binance spot (public data only) plus an older stock/crypto agent"
+requires-python = ">=3.10"
+dependencies = ["numpy", "pandas", "requests"]
+
+[project.optional-dependencies]
+old-agent = ["ccxt"]
+dev = ["pytest"]
+
+[project.scripts]
+trading-team = "crypto:main"
+
+[tool.setuptools]
+packages = ["binance_team", "trading_agent"]
+py-modules = ["crypto", "main"]
