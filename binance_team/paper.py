@@ -78,13 +78,27 @@ class PaperTrader:
             if s not in cur:
                 events.append(f"{s}: no data this cycle, position left unmanaged")
                 continue
-            c = cur[s]
-            fresh = p["day"] != today
-            hi, lo = (float(c["high"]), float(c["low"])) if fresh else (price[s], price[s])
-            exit_px = None
-            if lo <= p["stop"]:
-                exit_px, why = p["stop"], "stop hit"
-            elif s in decisions and not decisions[s].hold:
+            f, c = feats[s], cur[s]
+            exit_px, why = None, ""
+            # 1) replay every FINISHED candle since the last check, like the backtest: the stop that
+            #    was set from earlier data is tested against the day's low, then moved up from its high.
+            #    (A once-a-day run must not skip yesterday's low.)
+            cursor = pd.Timestamp(p.get("cursor", p["day"]))
+            for ts, r in f.loc[(f.index > cursor) & (f.index < f.index[-1])].iterrows():
+                if r["low"] <= p["stop"]:
+                    exit_px, why = min(p["stop"], float(r["open"])), f"stop hit on {ts.date()}"
+                    break
+                p["high"] = max(p["high"], float(r["high"]))
+                gain = p["high"] - p["entry"]
+                p["stop"] = max(p["stop"], p["high"] - self.trail_atr * p["atr"])
+                if gain >= self.lock_start_atr * p["atr"]:
+                    p["stop"] = max(p["stop"], p["entry"] + self.lock_frac * gain)
+                p["cursor"] = str(ts.date())
+            # 2) today's unfinished candle: only the resting stop can fire (it is not moved intraday)
+            if exit_px is None and float(c["low"]) <= p["stop"]:
+                exit_px, why = min(p["stop"], float(c["open"])), "stop hit today"
+            # 3) the trend or the BTC market broke
+            if exit_px is None and s in decisions and not decisions[s].hold:
                 exit_px, why = price[s], "trend/market broke: " + decisions[s].reason
             if exit_px is not None:
                 exit_px *= 1 - self.slip
@@ -95,12 +109,6 @@ class PaperTrader:
                 self._trade([today, s, "SELL", round(exit_px, 6), round(p["qty"], 8), round(pnl, 4), why,
                              json.dumps(p.get("scores", {})), round(p["stop"], 6), ""])
                 del pos[s]
-                continue
-            p["high"] = max(p["high"], hi)
-            gain = p["high"] - p["entry"]
-            p["stop"] = max(p["stop"], p["high"] - self.trail_atr * p["atr"])
-            if gain >= self.lock_start_atr * p["atr"]:
-                p["stop"] = max(p["stop"], p["entry"] + self.lock_frac * gain)
 
         eq = self.s["cash"] + sum(p["qty"] * price.get(s, p["entry"]) for s, p in pos.items())
         if self.s.get("day") != today:                       # first check of a new day
@@ -116,6 +124,8 @@ class PaperTrader:
 
         def key(x):
             d = decisions[x]
+            if self.rank == "list":
+                return self.symbols.index(x)
             if self.rank == "conviction":
                 return -d.score
             atr_ = float(feats[x].iloc[-2]["atr"])
@@ -134,7 +144,7 @@ class PaperTrader:
                 continue
             self.s["cash"] -= qty * px * (1 + self.fee)
             scores = {o.name: round(o.score, 3) for o in ops_by[s]}
-            pos[s] = dict(qty=qty, entry=px, stop=px - dist, high=px, atr=atr, day=today, scores=scores)
+            pos[s] = dict(qty=qty, entry=px, stop=px - dist, high=px, atr=atr, day=today, cursor=today, scores=scores)
             self.s["log"].append([today, s, "BUY", round(px, 6), 0, d.reason])
             events.append(f"BUY {s} qty {qty:.6f} @ {px:.4f} stop {px - dist:.4f} "
                           f"(risk {qty * dist:.2f} USDT) ({d.reason})")

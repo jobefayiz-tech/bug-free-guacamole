@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 from pandas import DataFrame
 
-from freqtrade.strategy import IStrategy, informative, stoploss_from_absolute
+from freqtrade.strategy import IStrategy, informative, stoploss_from_absolute, timeframe_to_prev_date
 
 WEIGHTS = {"trend": 0.30, "momentum": 0.25, "market": 0.25, "volume": 0.10, "volatility": 0.10}
 THRESHOLD = 0.30
@@ -111,6 +111,9 @@ class TeamTrendStrategy(IStrategy):
         return stake if stake >= (min_stake or 0) else 0.0      # 0 => skip when below exchange minimum
 
     # ---- ATR stop that only ever moves up: initial, trailing, profit lock ----
+    # Like our own backtest and like a real exchange stop order, it is moved ONCE a day from FINISHED
+    # candles. It does not trail the unfinished candle: a daily candle's high/low order is unknown,
+    # and trailing it tick by tick whipsaws on volatile coins (see README: -84% vs +35% on real data).
     def custom_stoploss(self, pair, trade, current_time, current_rate, current_profit, after_fill, **kwargs):
         df, _ = self.dp.get_analyzed_dataframe(pair, self.timeframe)
         before = df.loc[df["date"] < trade.open_date_utc]
@@ -119,7 +122,10 @@ class TeamTrendStrategy(IStrategy):
         atr = float(before.iloc[-1]["atr"])
         if not np.isfinite(atr) or atr <= 0:
             return None
-        entry, high = trade.open_rate, max(trade.max_rate or trade.open_rate, trade.open_rate)
+        entry = trade.open_rate
+        today = timeframe_to_prev_date(self.timeframe, current_time)
+        done = df.loc[(df["date"] >= trade.open_date_utc) & (df["date"] < today)]
+        high = max(entry, float(done["high"].max())) if not done.empty else entry
         stop = max(entry - self.stop_atr * atr, high - self.trail_atr * atr)
         if high - entry >= self.lock_start_atr * atr:
             stop = max(stop, entry + self.lock_frac * (high - entry))

@@ -18,8 +18,10 @@ def stats(r, per=365):
 def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=0.02,
                  max_pos_frac=0.5, min_notional=5.0, stop_atr=2.5, trail_atr=3.0,
                  lock_start_atr=2.0, lock_frac=0.4, halt_drawdown=None, warmup=260,
-                 lead_threshold=None, max_positions=5, rank="conviction"):
-    """Long-only spot portfolio sharing one cash pool. Decisions use data up to a bar's close;
+                 lead_threshold=None, max_positions=5, rank="conviction", intrabar="daily"):
+    """intrabar="daily": stops are resting orders moved once a day (how we operate).
+    intrabar="continuous": stops trail intraday, worst-case order (what Freqtrade's backtester assumes).
+    Long-only spot portfolio sharing one cash pool. Decisions use data up to a bar's close;
     orders fill at the NEXT bar's open (no look-ahead)."""
     syms = list(dfs)
     idx = None
@@ -36,6 +38,7 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
     pos, cash0, peak = {}, cash, cash
     pend_entry, pend_exit = {}, set()
     eqs, trades, vetoes, small, exposure, max_open = [], [], {}, 0, [], 0
+    trade_log, cur_i = [], [0]
 
     def row(s, i):
         return {k: v[i] for k, v in R[s].items()}
@@ -47,8 +50,11 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
         cash += p["qty"] * px * (1 - fee)
         trades.append((s, p["qty"] * (px - p["entry"]) - fee * p["qty"] * (px + p["entry"]),
                        p["qty"] * p["entry"]))
+        trade_log.append(dict(symbol=s, entry_date=str(idx[p["i0"]].date()), exit_date=str(idx[cur_i[0]].date()),
+                              entry=p["entry"], exit=px, ret=px / p["entry"] - 1))
 
     for i in range(warmup, len(idx)):
+        cur_i[0] = i
         for s in list(pend_exit):                       # a) exits decided at yesterday's close
             if s in pos:
                 close_pos(s, A[s]["open"][i])
@@ -64,11 +70,13 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
                 small += 1
                 continue
             cash -= qty * px * (1 + fee)
-            pos[s] = dict(qty=qty, entry=px, stop=px - dist, high=px, atr=atr)
+            pos[s] = dict(qty=qty, entry=px, stop=px - dist, high=px, atr=atr, i0=i)
         pend_entry.clear()
         for s in list(pos):                              # c) stops & trailing on this bar
             p, a = pos[s], A[s]
-            if a["low"][i] <= p["stop"]:
+            if intrabar == "daily" and a["low"][i] <= p["stop"]:
+                # stop orders rest on the exchange and are moved ONCE a day from finished candles:
+                # today's low can only hit the stop that was set from yesterday's data
                 close_pos(s, min(p["stop"], a["open"][i]))
                 continue
             p["high"] = max(p["high"], a["high"][i])
@@ -76,6 +84,9 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
             p["stop"] = max(p["stop"], p["high"] - trail_atr * p["atr"])
             if gain >= lock_start_atr * p["atr"]:
                 p["stop"] = max(p["stop"], p["entry"] + lock_frac * gain)
+            if intrabar == "continuous" and a["low"][i] <= p["stop"]:
+                # worst case: the stop trails every tick, the high came first and raised it, then the low hit it
+                close_pos(s, min(p["stop"], a["open"][i]))
         eq = cash + sum(p["qty"] * A[s]["close"][i] for s, p in pos.items())
         eqs.append(eq)
         exposure.append(1 - cash / eq if eq > 0 else 0)
@@ -89,7 +100,8 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
                 if not dec.hold:
                     pend_exit.add(s)
             elif dec.enter and not halted:
-                key = dec.score if rank == "conviction" else dec.score * A[s]["close"][i] / (stop_atr * A[s]["atr"][i])
+                key = (-syms.index(s) if rank == "list" else dec.score if rank == "conviction"
+                       else dec.score * A[s]["close"][i] / (stop_atr * A[s]["atr"][i]))
                 pend_entry[s] = (dec.size, A[s]["atr"][i], key)
             elif not dec.enter and dec.reason.startswith("veto"):
                 name = dec.reason.split("->")[1].split(":")[0].strip()
@@ -119,5 +131,5 @@ def run_backtest(dfs, market="BTCUSDT", cash=20.0, fee=0.001, slip=0.0005, risk=
             f"{bench_s} buy&hold": stats(bench), "equal-weight buy&hold": stats(equal),
             "trades": len(pnl), "win_rate": float((pnl > 0).mean()) if len(pnl) else 0.0,
             "avg_exposure": float(np.mean(exposure)), "max_open": max_open, "orders_too_small": small,
-            "vetoes": vetoes, "trade_stats": trade_stats, "yearly": yearly, "bench": bench_s,
+            "vetoes": vetoes, "trade_stats": trade_stats, "trade_log": trade_log, "yearly": yearly, "bench": bench_s,
             "pnl_by_symbol": {s: round(float(sum(t[1] for t in trades if t[0] == s)), 4) for s in syms}}

@@ -136,3 +136,48 @@ def test_trade_stats_present():
     dfs = {s: synthetic(2500, seed=i) for i, s in enumerate(["BTCUSDT", "A"])}
     ts = run_backtest(dfs, cash=1000.0)["trade_stats"]
     assert set(ts) >= {"avg_win", "avg_loss", "payoff_ratio", "profit_factor", "expectancy_pct", "biggest_loss"}
+
+
+def _paper(tmp_path, frames, name):
+    return PaperTrader(["ETHUSDT"], cash=1000.0, fetch=lambda s, i, n: frames[s], max_age_days=None,
+                       state=str(tmp_path / f"{name}.json"), journal=str(tmp_path / f"{name}.csv"),
+                       trades_csv=str(tmp_path / f"{name}_t.csv"))
+
+
+def test_once_a_day_run_still_catches_yesterdays_low(tmp_path):
+    frames = {s: synthetic(600, seed=i) for i, s in enumerate(["BTCUSDT", "ETHUSDT"])}
+    eth = frames["ETHUSDT"]
+    yday = eth.iloc[-2]                                   # the last FINISHED candle
+    pos = dict(qty=1.0, entry=float(yday["close"]), stop=float(yday["low"]) * 1.01, high=float(yday["close"]),
+               atr=float(yday["close"]), day=str(eth.index[-4].date()), cursor=str(eth.index[-4].date()), scores={})
+    t = _paper(tmp_path, frames, "a")
+    t.s["pos"]["ETHUSDT"] = dict(pos)
+    r = t.step()
+    assert "ETHUSDT" not in r["positions"]                # stopped out although we only look once a day
+    assert any("stop hit" in e for e in r["events"])
+    # control: a stop far below every low must not fire
+    t2 = _paper(tmp_path, frames, "b")
+    t2.s["pos"]["ETHUSDT"] = dict(pos, stop=float(eth["low"].min()) * 0.5)
+    r2 = t2.step()
+    assert not any("stop hit" in e for e in r2["events"])
+
+
+def test_stops_move_only_from_finished_candles(tmp_path):
+    frames = {s: synthetic(600, seed=i) for i, s in enumerate(["BTCUSDT", "ETHUSDT"])}
+    eth = frames["ETHUSDT"]
+    entry_day = str(eth.index[-4].date())
+    t = _paper(tmp_path, frames, "c")
+    t.s["pos"]["ETHUSDT"] = dict(qty=1.0, entry=float(eth["close"].iloc[-4]), stop=0.01, high=float(eth["close"].iloc[-4]),
+                                 atr=float(eth["close"].iloc[-4]) * 10, day=entry_day, cursor=entry_day, scores={})
+    t.step()
+    p = t.s["pos"].get("ETHUSDT")
+    if p:                                                 # still open: stop trailed from finished candles only
+        finished_high = float(eth["high"].iloc[-3:-1].max())
+        assert p["high"] <= max(float(eth["close"].iloc[-4]), finished_high) + 1e-9
+        assert p["cursor"] == str(eth.index[-2].date())
+
+
+def test_both_stop_models_run():
+    dfs = {s: synthetic(2500, seed=i) for i, s in enumerate(["BTCUSDT", "A", "B"])}
+    for mode in ("daily", "continuous"):
+        assert run_backtest(dfs, cash=1000.0, intrabar=mode)["final_cash"] > 0

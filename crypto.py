@@ -30,7 +30,7 @@ def main():
     ap.add_argument("--cash", type=float, default=None, help="backtest default 20; paper default 1000 (fake money)")
     ap.add_argument("--bars", type=int, default=2500)
     ap.add_argument("--top", type=int, default=0, help="scan/paper: use the N most liquid USDT coins right now")
-    ap.add_argument("--rank", choices=["conviction", "per_risk"], default="conviction",
+    ap.add_argument("--rank", choices=["conviction", "per_risk", "list"], default="conviction",
                     help="order of entries when slots are limited: raw conviction, or conviction per unit of risk")
     ap.add_argument("--synthetic", action="store_true")
     ap.add_argument("--loop", type=int, default=0, help="paper: repeat every N seconds")
@@ -101,10 +101,13 @@ def main():
             print(f"per trade: avg win {ts['avg_win']:+.2f} | avg loss {ts['avg_loss']:+.2f} | payoff ratio {ts['payoff_ratio']:.2f} "
                   f"| profit factor {ts['profit_factor']:.2f} | expectancy {ts['expectancy_pct']:+.2%} per trade | worst trade {ts['biggest_loss']:+.2f}")
             if cash == 1000.0:
-                print("ranking when slots are limited (max 5 open):")
-                for rk in ("conviction", "per_risk"):
-                    x = run_backtest(dfs, cash=cash, rank=rk)["team"]
-                    print(f"   {rk:11s} total {x['total_return']:>7.1%}  max DD {x['max_drawdown']:>7.1%}  Sharpe {x['sharpe']:.2f}")
+                print("STRESS TEST (same team, same data, different assumptions; if these disagree, do not trust any single number):")
+                for label, kw in (("5 slots, best conviction first", dict(rank="conviction")),
+                                  ("5 slots, best conviction/risk first", dict(rank="per_risk")),
+                                  ("5 slots, plain list order (no skill)", dict(rank="list")),
+                                  ("stops trail every tick (worst case)", dict(intrabar="continuous"))):
+                    x = run_backtest(dfs, cash=cash, **kw)["team"]
+                    print(f"   {label:40s} total {x['total_return']:>7.1%}  max DD {x['max_drawdown']:>7.1%}  Sharpe {x['sharpe']:.2f}")
             print("entries blocked by:", r["vetoes"], "| pnl by coin:", r["pnl_by_symbol"])
             print("year   team      " + r["bench"])
             for y, v in r["yearly"].items():

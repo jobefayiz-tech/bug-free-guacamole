@@ -16,4 +16,6 @@ Lessons so far (add one line per mistake):
 - Adaptive weights collapsed to the floor after losing trades; learning from few trades overfits.
 - Crypto team (10 coins, 2021-06..2026-10): +58% / -35% max DD vs BTC +122% / -77%: it reduces drawdown, it does not add return.
 - User kept running an old unzipped folder: always tell them how to verify the version (first output line, "54 setting combinations").
+- Real-data check in Freqtrade (independent engine): per-trade logic matched ours (BTC 61 vs 61 trades), but the portfolio result swung -75%..+65% with two assumptions (do stops trail intraday? which 5 coins fill the slots?). Ranking by conviction did NOT beat plain list order. Never present one number; show crypto.py's STRESS TEST block. Earlier claims that per_risk ranking is better were not supported.
+- Paper trader once looked only at the unfinished candle, so a once-a-day run missed yesterday's low; it now replays finished candles like the backtest.
 - A win rate (e.g. 68%) says nothing without payoff ratio; always print avg win/avg loss.
