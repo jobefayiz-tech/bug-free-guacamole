@@ -7,6 +7,7 @@ Hard rules — keep these true in every session:
 - **No result without evidence.** Report only numbers from runs the user pasted or tests that ran here. This container cannot reach Binance/Alpaca; real-data runs happen on the user's Windows PC via the .bat files.
 - **Never tune on the data and report the best.** Defaults are chosen before seeing results; use `crypto.py sweep` and report the spread, not the winner.
 - **Safety limits live in code, never in a model or prompt** (position cap, daily loss limit, drawdown halt, data-error kill switch). Never weaken a limit or a test to make a result look better.
+- Third-party code is allowed only after checking it in the code (license, recent commits, tests, paper mode). Freqtrade (pinned 2026.11, strategy in freqtrade_team/) passed that check; its profits claims were not verified. Never enable its live mode.
 - Third-party "trading agent" products/links from social media (agentkit, Jev, Dots, Grok bots...) are unverified marketing: do not install them, visit them with credentials, or paste keys into them.
 
 Lessons so far (add one line per mistake):

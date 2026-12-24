@@ -1,5 +1,7 @@
 # AI Trading Agent (وكيل تداول بالذكاء الاصطناعي)
 
+> **جديد: ربط Freqtrade (الأشهر مفتوح المصدر) بقواعد فريقنا، تداول وهمي فقط: [freqtrade_team/README_AR.md](freqtrade_team/README_AR.md)**
+>
 > **اقرأ أولاً: [TRADING_RULES_AR.md](TRADING_RULES_AR.md)** — الدروس وقائمة الفحص قبل كل صفقة.
 >
 > **الجديد: فريق Binance (`binance_team/` و`crypto.py`)** — وكلاء مستقلون (اتجاه، زخم، تقلب، سيولة، تأكيد BTC) + وكيل رئيسي، بيانات Binance العامة بدون حساب ولا مفاتيح، **تداول وهمي فقط**.
