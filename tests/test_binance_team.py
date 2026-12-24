@@ -80,7 +80,8 @@ def test_sweep_summary():
 def test_top_symbols_filters_stables_and_illiquid(monkeypatch):
     t = [{"symbol": "BTCUSDT", "quoteVolume": "9e9"}, {"symbol": "USDCUSDT", "quoteVolume": "8e9"},
          {"symbol": "ETHUSDT", "quoteVolume": "5e9"}, {"symbol": "TINYUSDT", "quoteVolume": "1e5"},
-         {"symbol": "ETHBTC", "quoteVolume": "7e9"}]
+         {"symbol": "ETHBTC", "quoteVolume": "7e9"},
+         {"symbol": "NEWSTABLEUSDT", "quoteVolume": "6e9", "lastPrice": "1.0002", "highPrice": "1.0010", "lowPrice": "0.9995"}]
     monkeypatch.setattr(data, "_get", lambda path, params: t)
     assert data.top_symbols(10) == ["BTCUSDT", "ETHUSDT"]
 

@@ -20,14 +20,24 @@ def _get(path, params):
     raise RuntimeError(f"Could not reach Binance public data ({last})")
 
 
-STABLES = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "USDD", "EUR", "EURI", "AEUR", "USD1", "XUSD"}
+STABLES = {"USDC", "FDUSD", "TUSD", "USDP", "DAI", "BUSD", "USDD", "EUR", "EURI", "AEUR", "USD1", "XUSD",
+           "RLUSD", "USDE", "USDS", "PYUSD", "FRAX", "USDT"}
+
+
+def _stable_like(x):
+    """Price pinned near 1 USDT with a tiny daily range = a stablecoin we do not know by name."""
+    try:
+        p, hi, lo = float(x["lastPrice"]), float(x["highPrice"]), float(x["lowPrice"])
+    except (KeyError, ValueError):
+        return False
+    return 0.97 <= p <= 1.03 and (hi - lo) / p < 0.01
 
 
 def top_symbols(n=20, min_quote_volume=2e7):
     """Most liquid USDT pairs right now (24h traded value), stablecoins excluded."""
     rows = [x for x in _get("/api/v3/ticker/24hr", {})
             if x["symbol"].endswith("USDT") and x["symbol"][:-4] not in STABLES
-            and float(x["quoteVolume"]) >= min_quote_volume]
+            and float(x["quoteVolume"]) >= min_quote_volume and not _stable_like(x)]
     rows.sort(key=lambda x: -float(x["quoteVolume"]))
     return [x["symbol"] for x in rows[:n]]
 
